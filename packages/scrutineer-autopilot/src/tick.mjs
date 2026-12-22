@@ -11,7 +11,7 @@
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { repoKey, policyFor } from './config.mjs'
-import { ScrutineerTooOld } from './client.mjs'
+import { ScrutineerTooOld, ScrutineerConfirmFull } from './client.mjs'
 import { verifyOutcome, latestPatch, patchAttemptCount, patchRefusal, reattackStatus, skillAttempts } from './reports.mjs'
 import { readUsage, estimate, calibrate, canStart } from './budget.mjs'
 import { nextAction } from './lifecycle.mjs'
@@ -39,6 +39,7 @@ const PENDING_SCAN_MS = 24 * 3600e3
 const PENDING_GROUP_MS = 6 * 3600e3
 const EVENT_WINDOW_MS = 28 * DAY
 const CADENCE_MS = { weekly: 7 * DAY, monthly: 30 * DAY }
+const MAX_RESCAN_FAILURES = 3 // consecutive, per repo; then no rescan POST until HEAD moves
 const NOTE_PUBLISHED = 'autopilot: fix PR is the record; no advisory'
 const POST_METHODS = ['runFindingSkill', 'setStatus', 'addNote', 'scanRepo']
 export const RELAY_FIELDS = Object.freeze(['title', 'severity', 'location', 'cwe', 'suggested_fix', 'suggested_fix_commit', 'breaking_change', 'breaking_change_rationale'])
@@ -431,6 +432,11 @@ async function step6Rescans(tk) {
     const rec = { repo: repo.key, type: 'rescan', tier: st.tier, kind }
     tk.R.actions.push(rec)
     if (!kind) { rec.result = 'not-due'; continue }
+    if (st.rescanFailures?.count >= MAX_RESCAN_FAILURES && st.rescanFailures.sha === ev.headSha) {
+      rec.result = 'skipped'
+      rec.reason = `parked: ${st.rescanFailures.count} failed rescans, no retry until HEAD moves from ${String(ev.headSha).slice(0, 12)}; last error: ${st.rescanFailures.error}`
+      continue
+    }
     if (groupBusy) { rec.result = 'skipped'; rec.reason = 'a scan group is running'; continue }
     if (tk.enqueues >= tk.budget.maxEnqueuesPerTick) { rec.result = 'skipped'; rec.reason = 'enqueue cap'; continue }
     const est = estimate(tk.scans, { repoId: repo.id, kind, budget: tk.budget })
@@ -439,11 +445,45 @@ async function step6Rescans(tk) {
     groupBusy = true; tk.enqueues++; tk.spent.codex += est
     if (tk.dry) { rec.result = 'would'; continue }
     try {
-      await tk.client.scanRepo(repo.id, { mode: kind === 'full' ? 'full' : 'diff' })
+      const refusal = await startScan(tk, repo, kind, est, rec)
+      if (refusal) { // nothing was queued, so give the slot and the budget back
+        groupBusy = false; tk.enqueues--; tk.spent.codex -= est
+        delete st.rescanFailures
+        if (refusal.covered) Object.assign(st, { lastScanAt: tk.t, lastScannedSha: ev.headSha })
+        rec.result = 'skipped'; rec.reason = refusal.reason
+        continue
+      }
+      delete st.rescanFailures
       Object.assign(st, { lastScanAt: tk.t, lastScannedSha: ev.headSha, pendingGroupAt: tk.t })
       if (kind === 'full') Object.assign(st, { lastFullAt: tk.t, scrutineerVersion: tk.version ?? st.scrutineerVersion })
       rec.result = 'done'
-    } catch (e) { rec.result = 'failed'; rec.error = msg(e) }
+    } catch (e) {
+      rec.result = 'failed'; rec.error = msg(e)
+      st.rescanFailures = { count: (st.rescanFailures?.count ?? 0) + 1, sha: ev.headSha, error: rec.error }
+    }
+  }
+}
+
+// Queues the scan and returns null, or returns { reason, covered? } when nothing was queued. Scrutineer answers a diff rescan
+// that would fall back to full scans with a confirmation page. Confirm it only when the budget has room for a full scan, and
+// never when the last scan already covered the current commit: confirming that would pay for a full scan of nothing new.
+async function startScan(tk, repo, kind, est, rec) {
+  try {
+    await tk.client.scanRepo(repo.id, { mode: kind === 'full' ? 'full' : 'diff' })
+    return null
+  } catch (e) {
+    if (!(e instanceof ScrutineerConfirmFull)) throw e
+    // "<child>: <parent> runs as a full scan" only repeats its parent's reason.
+    const own = e.reasons.filter((r) => !/ runs as a full scan$/.test(r))
+    if (own.length && own.every((r) => r.endsWith(': baseline commit equals current commit'))) return { reason: 'Scrutineer already scanned the current commit', covered: true }
+    const full = estimate(tk.scans, { repoId: repo.id, kind: 'full', budget: tk.budget })
+    tk.spent.codex -= est // swap the diff reservation for a full one
+    const g = check(tk, 'codex', full)
+    tk.spent.codex += g.ok ? full : est
+    if (!g.ok) return { reason: `budget: the diff would cost a full scan; ${g.reason}` }
+    rec.fullFallback = e.reasons.length ? e.reasons : ['the diff could not be measured']
+    await tk.client.scanRepo(repo.id, { mode: 'diff', confirmFull: true })
+    return null
   }
 }
 
