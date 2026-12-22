@@ -6,7 +6,7 @@
 // with an exploitability rank + evidence, disprove-first and trace-only. Confirmed
 // items produce a /ghsa- (public repo) or /issue-ready handoff payload. The
 // workflow is the security-backlog burn-down counterpart to issue/pr triage:
-// pr-triage-fanout / issue-triage-fanout triage PRs/issues; this triages findings.
+// Triages findings, not PRs or issues.
 //
 // Read-only: every subagent runs under a read-only agentType (no edits, no PRs, no
 // comments, no advisory filing). Handoff to /ghsa or /issue is a SEPARATE,
@@ -55,7 +55,7 @@
 export const meta = {
   name: 'triage-finding',
   description: 'Triage external findings (SARIF / scanner report / CVE / GHSA / descriptor list) against the current repo into confirmed | not_actionable | needs_review, each with an exploitability rank + evidence — disprove-first, trace-only, read-only. Confirmed items yield a /ghsa- or /issue-ready handoff payload.',
-  whenToUse: 'You have a backlog of external scanner/CVE/GHSA findings and want each triaged against THIS repo to really-exploitable-here / not-actionable / needs-a-human, then a handoff for the confirmed ones. Not for triaging your own PRs/issues (use pr-/issue-triage-fanout) or authoring detection rules.',
+  whenToUse: 'You have a backlog of external scanner/CVE/GHSA findings and want each triaged against THIS repo to really-exploitable-here / not-actionable / needs-a-human, then a handoff for the confirmed ones. Not for triaging your own PRs/issues or authoring detection rules.',
   phases: [
     { title: 'Ingest', detail: 'one read-only relay parses the untrusted findings source into normalized descriptors + mints a fresh nonce' },
     { title: 'Triage', detail: 'per finding (in waves of <=8): a read-only disprove-first agent triages the nonce-fenced finding against the repo -> confirmed | not_actionable | needs_review' },

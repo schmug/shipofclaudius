@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Read-only code reviewer for dispatched review passes — task spec+quality review, scoped re-review after a fix round, whole-branch review, PR gate. Dispatch by name (subagent_type shipofclaudius:reviewer) from parallel-build-orchestrator's Gate A and critic-gated-build's fallback critic instead of general-purpose. Cannot edit, write, or spawn subagents.
+description: Read-only code reviewer for dispatched review passes — task spec+quality review, scoped re-review after a fix round, whole-branch review, PR gate. Dispatch by name (subagent_type shipofclaudius:reviewer) instead of general-purpose. Cannot edit, write, or spawn subagents.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---

@@ -89,7 +89,7 @@ A paused tick does every read, writes nothing and emits no agent items. `resume`
 
 ## If a scheduled session cannot run Workflow
 
-Fall back to one capped `claude -p` child per item, launched as in `skills/implement-issue/SKILL.md`:
-its own git worktree, explicit `--model`, `--max-budget-usd`, turn ceiling, tool set and permission
+Fall back to one capped `claude -p` child per item, launched in the background (its exit is the
+completion signal, so do not poll): its own git worktree, explicit `--model`, `--max-budget-usd`, turn ceiling, tool set and permission
 allowlist. The brief for the child is the body of `.claude/workflows/scrutineer-fix-pr.js` for that mode,
 with the item's fields. Record the outcome the same way, then notify as in `tick` step 4.
