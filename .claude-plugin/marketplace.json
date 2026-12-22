@@ -5,7 +5,7 @@
     {
       "name": "shipofclaudius",
       "source": "./",
-      "description": "Curated dynamic workflows as run-in-place wrapper skills."
+      "description": "Scrutineer lifecycle autopilot, Dependabot alert triage, a gated single-PR merge, and a cross-session question board."
     },
     {
       "name": "specificity",

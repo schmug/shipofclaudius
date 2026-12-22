@@ -79,7 +79,7 @@
 // - Nothing is pushed before Check returns. A §9 stop on a public repo (rules 1, 2, 5) holds the
 //   unpushed clone under <stateDir>/held/<id>/.
 // - Build and Ship are write agents with NO isolation: they work in a separate clone under
-//   ${TMPDIR:-/tmp}/scrutineer-autopilot/<id>/, as factory-build does. A worktree of the session
+//   ${TMPDIR:-/tmp}/scrutineer-autopilot/<id>/. A worktree of the session
 //   repo would be the wrong tree.
 // - DIRTY (CONFLICT) stops with merge_escalated/conflict. The spec's "re-apply once" was dropped
 //   in the plan to avoid a second branch per finding.
@@ -87,7 +87,7 @@
 export const meta = {
   name: 'scrutineer-fix-pr',
   description: 'Build, check and land ONE Scrutineer-verified fix as a PR: a read-only relay fetches the finding, a write agent applies suggested_fix in a fresh clone with a regression test and local gates, a read-only Check on a different model judges behaviour change, then script logic holds the fix unpushed, opens a PR and stops, or merges through merge-pr-with-gate.',
-  whenToUse: 'The scrutineer-autopilot tick emitted a fix or regate agentItem for one finding. Not for hand-picked findings outside Scrutineer (use fix-finding) or for gating an arbitrary PR (use merge-pr-with-gate).',
+  whenToUse: 'The scrutineer-autopilot tick emitted a fix or regate agentItem for one finding. Not for hand-picked findings outside Scrutineer or for gating an arbitrary PR (use merge-pr-with-gate).',
   phases: [
     { title: 'Preflight', detail: 'read-only: relay node finding.mjs --repo <repo> <id> (mints a nonce; exit 3 → skipped), default branch + tip SHA via gh api, then gh api pulls head=<owner>:scrutineer/finding-<id> state=open, same-repo rows only (→ skipped)' },
     { title: 'Build', detail: 'write agent, no isolation: clone to ${TMPDIR:-/tmp}/scrutineer-autopilot/<id>/repo, branch from the default tip SHA, git apply --3way, new regression test red→green, local gates, commit, no push; read-only relays then read the clone HEAD sha and list changed and added files' },
@@ -172,7 +172,7 @@ function fence(nonce, raw, kind = 'FINDING') {
   return `<<<UNTRUSTED_${kind}_${n}>>>\n${raw == null ? '' : String(raw)}\n<<<END_UNTRUSTED_${kind}_${n}>>>`
 }
 
-// ── hard rules (from fix-finding.js), in every write prompt ──
+// ── hard rules, in every write prompt ──
 const HARD_RULES =
   `⚠️ HARD RULES — do NOT call advisor; do NOT use WebFetch/WebSearch; do NOT poll CI (no "gh pr checks", ` +
   `no --watch, no sleep/watch loops — they trip the no-progress watchdog); do NOT merge; do NOT push to the ` +

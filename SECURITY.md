@@ -1,6 +1,6 @@
 # Security Policy
 
-`shipofclaudius` is a collection of **dynamic workflow scripts** for the Claude Code Workflow tool, packaged as a Claude Code plugin. There is no running service — the deliverables are the `.claude/workflows/*.js` scripts, their wrapper skills, and the plugin manifests. This policy covers vulnerabilities *in those artifacts*.
+`shipofclaudius` is a collection of **dynamic workflow scripts** for the Claude Code Workflow tool, packaged as a Claude Code plugin. There is no running service — the deliverables are the `.claude/workflows/*.js` scripts, the process skills, the `packages/` code, and the plugin manifests. This policy covers vulnerabilities *in those artifacts*.
 
 ## Reporting a vulnerability
 
@@ -18,8 +18,8 @@ This opens a private advisory visible only to you and the maintainers. Please in
 
 ## In scope
 
-- The workflow scripts in [`.claude/workflows/`](.claude/workflows/) — especially **prompt-injection** weaknesses in the workflows that read attacker-writable text (issue/PR bodies, comments, reviews, diffs, external findings/SARIF/CVE/GHSA, Dependabot alerts). See the **Security model** in [README.md](README.md) for the intended three-part defense; a bypass of that defense is in scope.
-- The wrapper skills in [`skills/`](skills/) and the plugin manifests in [`.claude-plugin/`](.claude-plugin/) — e.g. a script/skill mismatch or manifest issue that could cause the wrong code to run.
+- The workflow scripts in [`.claude/workflows/`](.claude/workflows/) — especially **prompt-injection** weaknesses in the workflows that read attacker-writable text (PR bodies, comments and reviews, external findings/SARIF/CVE/GHSA, Dependabot alerts, Scrutineer findings). See the **Security model** in [README.md](README.md) for the intended three-part defense; a bypass of that defense is in scope.
+- The process skills in [`skills/`](skills/) and the plugin manifests in [`.claude-plugin/`](.claude-plugin/) — e.g. a script/skill mismatch or manifest issue that could cause the wrong code to run.
 
 ## Out of scope
 

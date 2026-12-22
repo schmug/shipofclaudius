@@ -40,7 +40,7 @@
 export const meta = {
   name: 'dependabot',
   description: 'Front door for GitHub Dependabot alerts: a read-only agent fetches a repo\'s open Dependabot alerts, the script normalizes each into a triage-finding descriptor (id, manifest, package/range, CWE, severity, first-patched, dev/runtime scope), and the array is delegated to the triage-finding engine for disprove-first triage + a /ghsa- or /issue-ready handoff. Intake only — no triage logic of its own, never files. Optional filters: minSeverity, scope, ecosystem, package, max.',
-  whenToUse: 'You want your open Dependabot alerts triaged against THIS repo (is the vulnerable dependency actually reachable / does it cross a real boundary?) and turned into a ready-to-file /ghsa or /issue handoff — in one step. Not for fixing/bumping (use fix-finding) or filing (use track-findings).',
+  whenToUse: 'You want your open Dependabot alerts triaged against THIS repo (is the vulnerable dependency actually reachable / does it cross a real boundary?) and turned into a ready-to-file /ghsa or /issue handoff — in one step. Not for fixing, bumping, or filing.',
   phases: [
     { title: 'Ingest', detail: 'one read-only agent fetches open Dependabot alerts via `gh api`; the script deterministically filters + maps them to triage-finding descriptors' },
     { title: 'Triage', detail: 'the normalized descriptor array is delegated to the triage-finding engine (its own Ingest/Triage/Handoff phases run nested)' },
