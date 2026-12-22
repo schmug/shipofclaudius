@@ -74,7 +74,7 @@
 //   required checks are the guard for that window.
 // - The token and its path never appear in a prompt; finding.mjs reads it itself.
 // - The PR number passed to merge-pr-with-gate comes from a fixed read-only `gh api ... pulls
-//   -f head=<owner>:<branch>` relay, filtered in script to head.repo.full_name === repo
+//   -f head=<owner>:<branch>` relay, filtered in script to head.repo.full_name === repo (case-insensitive)
 //   (Ruling 18). The Ship agent's own pr_url is ignored.
 // - Nothing is pushed before Check returns. A §9 stop on a public repo (rules 1, 2, 5) holds the
 //   unpushed clone under <stateDir>/held/<id>/.
@@ -114,6 +114,8 @@ if (!ID || !REPO_SLUG) {
 const MODE = A.mode === 'regate' ? 'regate' : 'fix'
 if (A.mode != null && A.mode !== 'fix' && A.mode !== 'regate') throw new Error(`scrutineer-fix-pr: args.mode must be "fix" or "regate", got ${JSON.stringify(A.mode)}.`)
 const OWNER = REPO_SLUG.split('/')[0]
+// GitHub slugs are case-insensitive: args.repo is the ledger's lowercase form, full_name is GitHub's casing.
+const isThisRepo = (r) => !!r && typeof r.full_name === 'string' && r.full_name.toLowerCase() === REPO_SLUG.toLowerCase()
 const POLICY = A.policy === 'auto' ? 'auto' : 'stop'
 const PUBLIC = A.visibility !== 'private'
 const HAS_GATE = A.hasGate === true
@@ -303,7 +305,7 @@ async function verifyPr(pr, prUrl, testFiles, headSha) {
   const esc = (reason) => done('stopped', { pr_url: prUrl, stop_rule: 'merge_escalated', reason })
   if (!m || typeof m !== 'object') return esc('could not read the PR read-only')
   if (!m.base || m.base.ref !== DEFAULT_BRANCH) return esc(`PR base ${safePath(m.base && m.base.ref)} is not the default branch ${DEFAULT_BRANCH}`)
-  if (!m.head || m.head.ref !== BRANCH || !m.head.repo || m.head.repo.full_name !== REPO_SLUG) return esc('PR head is not this repo\'s fix branch')
+  if (!m.head || m.head.ref !== BRANCH || !isThisRepo(m.head.repo)) return esc('PR head is not this repo\'s fix branch')
   if (headSha && m.head.sha !== headSha) return esc('PR head sha differs from the commit Check reviewed')
   const fl = await agent(relayPrompt(`gh api repos/${REPO_SLUG}/pulls/${pr}/files --jq '.[].filename'`, false), META_SCHEMA('relay:pr-files'))
   if (!fl || fl.exit_code !== 0) return esc('could not read the PR file list')
@@ -393,7 +395,7 @@ if (!SHA_RE.test(BASE_SHA)) return done('failed', { reason: 'could not resolve t
 
 // Same server-filtered relay and same-repo filter as the PR-number relay in Ship (Ruling 18).
 const ownPrs = (rows, base) => (Array.isArray(rows) ? rows : []).filter((r) => r && Number.isInteger(r.number) && r.head &&
-  r.head.ref === BRANCH && r.head.repo && r.head.repo.full_name === REPO_SLUG && (!base || (r.base && r.base.ref === base)))
+  r.head.ref === BRANCH && isThisRepo(r.head.repo) && (!base || (r.base && r.base.ref === base)))
 const PR_LIST_CMD = `gh api --method GET repos/${REPO_SLUG}/pulls -f head=${OWNER}:${BRANCH} -f state=open -f per_page=5`
 const open = await agent(relayPrompt(PR_LIST_CMD, false),
   { label: 'relay:open-pr', phase: 'Preflight', agentType: READONLY_AGENT, schema: RELAY_SCHEMA, effort: 'low' })

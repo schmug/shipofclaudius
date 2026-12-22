@@ -379,6 +379,39 @@ test('the PR number comes from the read-only relay, never from the Ship agent re
   assert.ok(r.prompt.includes('gh api --method GET repos/o/site/pulls -f head=o:scrutineer/finding-42 -f state=open -f per_page=5'))
 })
 
+// #334: the ledger stores a lowercase slug; GitHub returns the canonical casing.
+const MIXED_ARGS = { ...BASE_ARGS, repo: 'schmug/phishsoc' }
+const mixedRow = (full_name) => JSON.stringify([{ number: 77, base: { ref: 'main' }, head: { ref: 'scrutineer/finding-42', repo: { full_name } } }])
+const mixedMeta = (full_name) => JSON.stringify(prMeta({ head: { ref: 'scrutineer/finding-42', sha: HEAD_SHA, repo: { full_name } } }))
+
+test('#334: a lowercase ledger slug matches GitHub\'s mixed-case full_name, so the own PR is found and merged', async () => {
+  const { result, calls } = await runScript({ args: MIXED_ARGS, stubs: {
+    'relay:pr-number': () => ({ raw: mixedRow('schmug/PhishSOC'), exit_code: 0 }),
+    'relay:pr-meta': () => ({ raw: mixedMeta('schmug/PhishSOC'), exit_code: 0 }),
+  } })
+  assert.equal(result.outcome, 'merged', result.reason)
+  assert.equal(calls.workflows.length, 1)
+  assert.equal(calls.workflows[0].args.pr, 77)
+  // Preflight shares the filter: an already-open mixed-case PR is recognised, so no second fix is built.
+  const pre = await runScript({ args: MIXED_ARGS, stubs: { 'relay:open-pr': () => ({ raw: mixedRow('schmug/PhishSOC'), exit_code: 0 }) } })
+  assert.equal(pre.result.outcome, 'skipped')
+  assert.equal(writes(pre.calls).length, 0)
+})
+
+test('#334: a fork head with the same repo name (other/PhishSOC) is still excluded at both checks', async () => {
+  const list = await runScript({ args: MIXED_ARGS, stubs: { 'relay:pr-number': () => ({ raw: mixedRow('other/PhishSOC'), exit_code: 0 }) } })
+  assert.equal(list.result.stop_rule, 'merge_escalated')
+  assert.match(list.result.reason, /found 0/)
+  assert.equal(list.calls.workflows.length, 0)
+  const meta = await runScript({ args: MIXED_ARGS, stubs: {
+    'relay:pr-number': () => ({ raw: mixedRow('schmug/PhishSOC'), exit_code: 0 }),
+    'relay:pr-meta': () => ({ raw: mixedMeta('other/PhishSOC'), exit_code: 0 }),
+  } })
+  assert.equal(meta.result.stop_rule, 'merge_escalated')
+  assert.match(meta.result.reason, /not this repo's fix branch/)
+  assert.equal(meta.calls.workflows.length, 0)
+})
+
 test('a relay with only fork PRs → stopped merge_escalated (the PR was pushed), no merge', async () => {
   const { result, calls } = await runScript({
     stubs: { 'relay:pr-number': () => ({ raw: JSON.stringify([{ number: 5, html_url: 'x', head: { repo: { full_name: 'evil/site' } } }]), exit_code: 0 }) },
