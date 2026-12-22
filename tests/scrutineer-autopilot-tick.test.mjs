@@ -371,6 +371,72 @@ test('carry 7: weekly tier does not rescan before 7 days since the last scan', a
   assert.deepEqual(out, [['weekly', null, 'not-due', 0], ['weekly', 'diff', 'done', 1]])
 })
 
+// A diff rescan is due: HEAD moved from 'old' and the weekly cadence has passed.
+const DUE_REPO = { 'o/app': { id: 1, lastScannedSha: 'old', lastFullAt: NOW - 10 * 86400e3, lastScanAt: NOW - 8 * 86400e3, scrutineerVersion: 'scrutineer 2026.10.24.1',
+  firstSeenAt: NOW - 30 * 86400e3, seen: { sha: HEAD, prMergedAt: iso(NOW), releaseAt: iso(NOW) }, events: [] } }
+const confirmPage = (...reasons) => ({ status: 200, body: `<main><strong>This diff rescan would cost a full scan.</strong><ul>${reasons.map((r) => `<li>${r}</li>`).join('')}</ul><input type="hidden" name="confirm_full" value="1"></main>` })
+const rescanWorld = async (scanRoute) => {
+  const W = await world({ findings: [], scans: [], routes: { 'POST /repositories/{rid}/scan': scanRoute } })
+  await writeFile(join(W.stateDir, 'ledger.json'), L0({}, DUE_REPO))
+  return W
+}
+const rescanOf = (r) => r.actions.find((x) => x.type === 'rescan')
+const confirmable = (...reasons) => (req) => (req.body.confirm_full ? { status: 303, headers: { Location: '/repositories/1#rt3' } } : confirmPage(...reasons))
+
+test('#335: a diff rescan that needs confirmation is confirmed within the full-scan budget and ends done', async () => {
+  const W = await rescanWorld(confirmable('threat-model: diff changed 201 files; limit is 200', 'security-deep-dive: threat-model runs as a full scan'))
+  const r = await tick(W)
+  await W.stub.close()
+  assert.deepEqual(W.posts().map((p) => p.body), [{ rescan_mode: 'diff' }, { rescan_mode: 'diff', confirm_full: '1' }])
+  const run = JSON.parse(await readFile(r.runFile, 'utf8'))
+  assert.equal(rescanOf(run).result, 'done')
+  assert.equal(rescanOf(run).fullFallback.length, 2)
+  assert.equal(r.budget.codex.plannedUsd, W.config.budget.fallbackFullUsd)
+  assert.equal((await ledgerOf(W)).repos['o/app'].lastScannedSha, HEAD)
+})
+
+test('#335: no budget for a full scan -> not confirmed, skipped, nothing reserved', async () => {
+  const W = await rescanWorld(confirmable('recon: diff is empty'))
+  W.config.budget.fallbackFullUsd = 1e6
+  const r = await tick(W)
+  await W.stub.close()
+  assert.equal(W.posts().length, 1)
+  assert.equal(rescanOf(r).result, 'skipped')
+  assert.match(rescanOf(r).reason, /^budget: the diff would cost a full scan/)
+  assert.equal(r.budget.codex.plannedUsd, 0)
+  assert.equal((await ledgerOf(W)).repos['o/app'].lastScannedSha, 'old')
+})
+
+test('#335: every baseline already at HEAD -> no full scan is bought, the sha advances, the next tick is not due', async () => {
+  const W = await rescanWorld(confirmable('threat-model: baseline commit equals current commit', 'security-deep-dive: threat-model runs as a full scan'))
+  const r = await tick(W)
+  assert.equal(rescanOf(r).result, 'skipped')
+  assert.match(rescanOf(r).reason, /already scanned/)
+  assert.equal((await ledgerOf(W)).repos['o/app'].lastScannedSha, HEAD)
+  const r2 = await tick(W, { now: NOW + 3600e3 })
+  await W.stub.close()
+  assert.equal(rescanOf(r2).result, 'not-due')
+  assert.equal(W.posts().length, 1)
+})
+
+test('#335: 3 failed rescans park the repo until HEAD changes; a success clears the count', async () => {
+  let ok = false
+  const W = await rescanWorld(() => (ok ? { status: 303, headers: { Location: '/repositories/1' } } : { status: 200, body: '<p>model refused</p>' }))
+  const at = (h, o = {}) => tick(W, { now: NOW + h * 3600e3, ...o })
+  for (const h of [0, 1, 2]) assert.match(rescanOf(await at(h)).error, /200 model refused$/)
+  assert.equal(W.posts().length, 3)
+  const run = JSON.parse(await readFile((await at(3)).runFile, 'utf8'))
+  assert.equal(rescanOf(run).result, 'skipped')
+  assert.match(rescanOf(run).reason, /^parked: 3 failed rescans, no retry until HEAD moves from abc123; last error: .*model refused/)
+  assert.equal(W.posts().length, 3)
+  ok = true
+  const r = await at(4, { exec: stubExec({ 'api repos/o/app/commits/main': 'def456\n' }) })
+  await W.stub.close()
+  assert.equal(rescanOf(r).result, 'done')
+  assert.equal(W.posts().length, 4)
+  assert.equal((await ledgerOf(W)).repos['o/app'].rescanFailures, undefined)
+})
+
 test('carry 2: a running revalidate scan on the finding -> wait, no POST', async () => {
   const W = await world({ findings: [finding(1)], scans: [deepDive(), scan({ finding_id: 1, skill_name: 'revalidate', status: 'running', finished_at: null })] })
   const r = await tick(W)

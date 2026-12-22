@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createClient, ScrutineerTooOld, ScrutineerError } from '../packages/scrutineer-autopilot/src/client.mjs'
+import { createClient, ScrutineerTooOld, ScrutineerError, ScrutineerConfirmFull } from '../packages/scrutineer-autopilot/src/client.mjs'
 import { startStub } from './lib/stub-scrutineer.mjs'
 
 const tests = []
@@ -114,6 +114,46 @@ test('POST answered 200 rejects; 401 surfaces as ScrutineerError(401, path)', as
   await withStub({ 'POST /findings/{id}/notes': { status: 200, body: 'ok' }, 'POST /findings/{id}/status': { status: 401 } }, async (_s, c) => {
     await assert.rejects(c.addNote(5, 'x'), (e) => e instanceof ScrutineerError && e.status === 200)
     await assert.rejects(c.setStatus(5, 'fixed'), (e) => e instanceof ScrutineerError && e.status === 401 && e.path === '/findings/5/status')
+  })
+})
+
+test('POST answered 200 with an HTML error page: the message carries a sanitized snippet of at most 200 chars', async () => {
+  const page = `<html><head><title>chrome</title></head><body><nav>sidebar</nav><main><script>var x = "js"</script>
+    <p class="err">model\u0007 "x" is\u202e not <b>allowed</b></p> ${TOKEN} <i>${'z'.repeat(400)}</i></main></body></html>`
+  await withStub({ 'POST /repositories/{id}/scan': { status: 200, body: page } }, async (_s, c) => {
+    const e = await c.scanRepo(3, { mode: 'diff' }).then(() => null, (x) => x)
+    assert.ok(e instanceof ScrutineerError && !(e instanceof ScrutineerConfirmFull))
+    const prefix = 'scrutineer /repositories/3/scan failed: 200 '
+    assert.ok(e.message.startsWith(`${prefix}model "x" is not allowed [redacted] zzz`), e.message)
+    assert.equal(e.message.length, prefix.length + 200)
+    assert.ok(!/[<>]|\p{C}|sidebar|chrome|js/u.test(e.message) && !e.message.includes(TOKEN))
+  })
+})
+
+test('a token straddling the 200-char cut leaves no fragment behind', async () => {
+  await withStub({ 'POST /findings/{id}/notes': { status: 200, body: `${'a'.repeat(195)}${TOKEN}` } }, async (_s, c) => {
+    const e = await c.addNote(5, 'x').then(() => null, (x) => x)
+    assert.ok(e.message.endsWith('a[reda'), e.message)
+  })
+})
+
+test('scanRepo: the confirmation page rejects with its reasons; confirmFull sends confirm_full=1', async () => {
+  // Markup copied from Scrutineer's diff-rescan-confirm template (internal/web/templates/layout.html).
+  const page = `<aside class="sidebar"><nav><ul><li>nav</li></ul></nav></aside><main id="content" class="min-h-screen">
+  <h2 class="text-2xl font-semibold mb-2">Confirm diff rescan</h2>
+  <div class="alert alert-warning mb-6" role="alert"><section>
+    <strong>This diff rescan would cost a full scan.</strong>
+    These scans would run as full scans instead of scanning the diff:
+    <ul class="list-disc ml-5"><li>recon: diff is empty</li><li>semgrep: diff is empty</li></ul>
+    <form method="post" action="/repositories/3/scan"><input type="hidden" name="rescan_mode" value="diff">
+      <input type="hidden" name="confirm_full" value="1"></form></section></div></main>`
+  await withStub({ 'POST /repositories/{id}/scan': (req) => (req.body.confirm_full === '1' ? redirect('/repositories/3#rt3') : { status: 200, body: page }) }, async (s, c) => {
+    const e = await c.scanRepo(3, { mode: 'diff' }).then(() => null, (x) => x)
+    assert.ok(e instanceof ScrutineerConfirmFull)
+    assert.deepEqual(e.reasons, ['recon: diff is empty', 'semgrep: diff is empty'])
+    assert.match(e.message, /needs confirm_full: recon: diff is empty; semgrep/)
+    await c.scanRepo(3, { mode: 'diff', confirmFull: true })
+    assert.deepEqual(s.requests[1].body, { rescan_mode: 'diff', confirm_full: '1' })
   })
 })
 
